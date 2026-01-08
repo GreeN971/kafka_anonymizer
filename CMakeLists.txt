@@ -1,10 +1,9 @@
-cmake_minimum_required(VERSION 3.28.1)
+cmake_minimum_required(VERSION 3.20.1)
 project(anonymizer VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE INTERNAL "")
 
 find_package(RdKafka REQUIRED)
-find_package(clickhouse-cpp REQUIRED)
 find_package(CapnProto REQUIRED)
 find_package(nlohmann_json REQUIRED)
 
@@ -28,6 +27,7 @@ list(APPEND CAPNPCLIENTSOURCES
 add_executable(capnpClient
     ${CAPNPCLIENTSOURCES}
 )
+
 target_include_directories(capnpClient PRIVATE include) #In case of not using delete
 
 target_link_libraries(capnpClient PRIVATE 

@@ -2,15 +2,24 @@
 #include "General.h"
 #include "ConfigBasedFactory.h"
 #include <atomic>
+#include <capnp/blob.h>
+#include <capnp/message.h>
+#include <capnp/orphan.h>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
+#include <kj/array.h>
 #include <kj/common.h>
+#include <kj/debug.h>
+#include <kj/string.h>
 #include <kj/units.h>
 #include <librdkafka/rdkafkacpp.h>
 #include <librdkafka/rdkafka.h>
 #include <csignal>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 #include <mutex>
@@ -18,10 +27,12 @@
 #include <future>
 #include <queue>
 #include <functional>
+#include <cstring> 
+#include <optional>
+#include <utility>
 
 std::atomic<bool> g_shouldExit(false);
 void onInterruptSignal(int) { g_shouldExit = true; }
-
 
 void Subscribe(RdKafka::KafkaConsumer *consumer, const std::vector<std::string> &topics)
 {
@@ -43,7 +54,6 @@ inline EditableLog DecodeToEditable(RdKafka::Message *m)
     HttpLogRecord::Builder log = rootCopy->getRoot<HttpLogRecord>();
     return {std::move(rootCopy), log};
 }
-
 
 void ValidateIPAdress(std::string_view ip)
 {
@@ -143,7 +153,6 @@ int main()
     ConfigBasedFactory configBasedFactory("config/config.json");
     //Create consumer
     ConsumerPtr consumer = configBasedFactory.CreateConsumer("consumer");
-
     //Create producer
     ProducerPtr producer = configBasedFactory.CreateProducer("producer");
 
@@ -167,7 +176,7 @@ int main()
 
     std::cout << "Consuming from topic \"" << Topics::HTTPLOG << std::endl;
 
-    //Sequence - Get Message, Decode Message, Put it into struct, Transform, Send via HTTP to clickhouse
+    //Sequence - Get Message, Decode Message, Put it into struct, Transform
     while (!g_shouldExit) {
         // poll() returns owned pointer; must delete it
         MessagePtr msg;
