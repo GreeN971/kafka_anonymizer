@@ -6,3 +6,4 @@ build
 CMakePresets.json
 CMakeUserPresets.json
 compile_commands.json
+SQLCommands.sql

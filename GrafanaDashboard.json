@@ -668,7 +668,7 @@
             }
           },
           "queryType": "sql",
-          "rawSql": "SELECT\n  toStartOfMinute(ts) AS time,\n  toString(sourceId) AS resourceId,  \n  sum(bytes) AS bytes    \nFROM mv_bytes_per_min_localized\nWHERE ts >= toDateTime($__from / 1000)\n  AND ts <  toDateTime($__to   / 1000)\nGROUP BY time, resourceId\nORDER BY time, resourceId;",
+          "rawSql": "SELECT\n  toStartOfMinute(ts) AS time,\n  toString(sourceId) AS sourceId,  \n  sum(bytes) AS bytes    \nFROM bytes_per_min_localized\nWHERE ts >= toDateTime($__from / 1000)\n  AND ts <  toDateTime($__to   / 1000)\nGROUP BY time, sourceId\nORDER BY time, sourceId;",
           "refId": "A"
         },
         {

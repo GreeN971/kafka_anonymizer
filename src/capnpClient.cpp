@@ -1,86 +1,44 @@
 #include "schemas/http_log.capnp.h"
-#include "Consumer.h"
+#include "General.h"
+#include "ConfigBasedFactory.h"
 #include <atomic>
+#include <capnp/blob.h>
+#include <capnp/message.h>
+#include <capnp/orphan.h>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
-#include <fstream>
+#include <cstring>
 #include <iterator>
+#include <kj/array.h>
 #include <kj/common.h>
+#include <kj/debug.h>
+#include <kj/string.h>
 #include <kj/units.h>
 #include <librdkafka/rdkafkacpp.h>
 #include <librdkafka/rdkafka.h>
 #include <csignal>
 #include <iostream>
-#include <nlohmann/json_fwd.hpp>
+#include <optional>
 #include <stdexcept>
-#include <string_view>
-#include <memory>
 #include <thread>
 #include <mutex>
 #include <regex>
 #include <future>
 #include <queue>
-#include <nlohmann/json.hpp>
+#include <functional>
+#include <cstring> 
+#include <optional>
+#include <utility>
 
 std::atomic<bool> g_shouldExit(false);
 void onInterruptSignal(int) { g_shouldExit = true; }
-
-ConsumerPtr CreateConsumer(RdKafka::Conf *conf)
-{
-    std::string error;
-    auto *raw = RdKafka::KafkaConsumer::create(conf, error);
-    if(!raw) 
-        throw std::runtime_error("Failed to create consumer " + error);
-    return ConsumerPtr(raw);
-}
-
-TopicPtr CreateTopic(RdKafka::Producer *prod, RdKafka::Conf *conf)
-{
-    std::string error;
-    auto *raw = RdKafka::Topic::create(prod, Topics::HTTPLOGTEST.data(), conf, error);
-    if(!raw)
-        throw std::runtime_error("Failed to create Producer topic" + error);
-    
-    return TopicPtr(raw);
-}
-
-KafkaConfPtr Configure(RdKafka::Conf::ConfType confType, const nlohmann::json &data){ //producer | topic | consumer
-    auto raw = RdKafka::Conf::create(confType);
-    if(!raw)
-        throw std::runtime_error("Conf::create failed");
-    KafkaConfPtr conf(raw);
-    std::string globalErr; 
-    
-    auto set = [&](auto k, auto v){
-        if(conf->set(k, v, globalErr) != RdKafka::Conf::CONF_OK)
-            throw std::runtime_error(std::string("conf set '") + std::string(k) + "': " + globalErr);
-    };
-
-    for(const nlohmann::json &property : data)
-    {
-        if(conf->set(property["propertyName"].get_ref< const std::string&>(),
-            property["value"].get_ref<const std::string&>(), globalErr) != RdKafka::Conf::CONF_OK)
-            throw std::runtime_error(std::string("conf set ") + 
-                property["propertyName"].get_ref<const std::string&>() + "': " + globalErr);
-    }
-    return conf;
-}
 
 void Subscribe(RdKafka::KafkaConsumer *consumer, const std::vector<std::string> &topics)
 {
     RdKafka::ErrorCode err = consumer->subscribe(topics);
     if(err) 
         std::runtime_error("Subscribe failed: " + RdKafka::err2str(err));
-}
-
-ProducerPtr CreateProducer(RdKafka::Conf *conf)
-{
-    std::string err;
-    auto *raw = RdKafka::Producer::create(conf, err);
-    if(!raw)
-        throw std::runtime_error("Failed to create Producer" + err);
-
-    return ProducerPtr(raw);
 }
 
 inline EditableLog DecodeToEditable(RdKafka::Message *m)
@@ -96,7 +54,6 @@ inline EditableLog DecodeToEditable(RdKafka::Message *m)
     HttpLogRecord::Builder log = rootCopy->getRoot<HttpLogRecord>();
     return {std::move(rootCopy), log};
 }
-
 
 void ValidateIPAdress(std::string_view ip)
 {
@@ -192,27 +149,15 @@ int main()
             are pushed into producer queue. Then T1 joins the main thread and T2 flushes the producer queue and closes. 
             Thread closing order is arranged by atomics. 
     */
-    nlohmann::json data = nlohmann::json::parse(std::ifstream("config/config.json"));
+    
+    ConfigBasedFactory configBasedFactory("config/config.json");
     //Create consumer
-    ConsumerPtr consumer;
-    {
-        KafkaConfPtr consumerConf = Configure(RdKafka::Conf::CONF_GLOBAL, data["consumer"]);
-        consumer = CreateConsumer(consumerConf.get());
-    }
-
+    ConsumerPtr consumer = configBasedFactory.CreateConsumer("consumer");
     //Create producer
-    ProducerPtr producer;
-    {
-        KafkaConfPtr producerConf = Configure(RdKafka::Conf::CONF_GLOBAL, data["producer"]);
-        producer = CreateProducer(producerConf.get());
-    }
+    ProducerPtr producer = configBasedFactory.CreateProducer("producer");
 
     //Create topic
-    TopicPtr topic;
-    {
-        KafkaConfPtr topicConf = Configure(RdKafka::Conf::CONF_TOPIC, data["topic"]);
-        topic = CreateTopic(producer.get(), topicConf.get());
-    }
+    TopicPtr topic = configBasedFactory.CreateTopic("topic", Topics::HTTPLOGTEST, producer.get());
 
     auto t1 = std::thread(&Thread1, producer.get(), std::ref(unprocessedMessages), std::ref(producerFinishSignal), 
             std::ref(flushFinishSignal), std::ref(unprocessedMessagesMutex), std::ref(producerCond), topic.get());    
@@ -231,7 +176,7 @@ int main()
 
     std::cout << "Consuming from topic \"" << Topics::HTTPLOG << std::endl;
 
-    //Sequence - Get Message, Decode Message, Put it into struct, Transform, Send via HTTP to clickhouse
+    //Sequence - Get Message, Decode Message, Put it into struct, Transform
     while (!g_shouldExit) {
         // poll() returns owned pointer; must delete it
         MessagePtr msg;
