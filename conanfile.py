@@ -10,6 +10,7 @@ class anonymizer(ConanFile):
         self.requires("librdkafka/2.8.0")
         self.requires("capnproto/1.1.0")
         self.requires("nlohmann_json/3.12.0")
+        self.requires("openssl/[~3.4]")
 
     def layout(self):
         cmake_layout(self)

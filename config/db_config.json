@@ -1,0 +1,12 @@
+{
+    "dbDefault":
+    [
+        {
+        "host": "localhost",
+        "port": 9000,
+        "user": "default",
+        "password": "",
+        "database": "default"
+        }
+    ]
+}
