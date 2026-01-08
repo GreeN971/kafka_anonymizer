@@ -1,70 +1,46 @@
-FINÁLNÍ VERZE JE V REFACTORING VĚTVI
-Můj myšlenkový pochod byl nejprve rozdělit si úkol na malé a snadno splnitelné části. 
-Flow teoretického řešení (viz „pseudodiagram“). Diagram jsem tvořil jen pro sebe.  
+Můj myšlenkový postup spočíval nejprve v rozdělení úkolu na menší, snadno splnitelné části. Na základě toho vzniklo teoretické 
+řešení ve formě flow (viz „pseudodiagram“), který jsem vytvářel výhradně pro vlastní potřebu.
 
-Program byl zpočátku vytvořen bez jakéhokoliv multithreadingu či kontrol – čistě jen 
-pro ověření, zda samotné flow dává smysl. Následně byly přidány jednotlivé kontroly 
-a jako poslední i multithreading. Koncepce multithreadingu je popsána přímo v kódu.  
+Program byl v počáteční fázi implementován bez jakéhokoli multithreadingu a kontrolních mechanismů – čistě za účelem ověření, 
+zda navržené flow dává smysl. Teprve následně byly postupně doplněny jednotlivé kontroly a jako poslední i multithreading. 
+Koncepce multithreadingu je popsána přímo v kódu.
 
-Zádrhely:  
-    Asi největším problémem byla nedostatečná znalost technologií. Proto vznikl dokument 
-    o délce přibližně 45 000 znaků, který shrnuje látku co nejvíce je možné, ale i tak 
-    zdaleka neobsahuje vše.  
+Zádrhely
+Konkrétně významným zádrhelem bylo propojení ClickHouse s Kafkou. Nakonec jsem zjistil, že Kafka server měl v konfiguraci zakázána 
+veškerá odchozí připojení, a to jak přes IPv4, tak IPv6. Bohužel ani Kafka error log nebyl v tomto případě příliš nápomocný, jelikož 
+jsem narážel na nekonzistentní chování. Až po několika úpravách jsem se dostal k chybovému hlášení, které mě navedlo k přesné změně 
+potřebné v konfiguraci serveru.
 
-    Pokud mám být konkrétní, tak jedním velkým zádrhelem bylo připojení ClickHouse ke Kafce. 
-    Nakonec jsem zjistil, že Kafka server měl v konfiguraci vypnuté jakékoliv odchozí 
-    připojení – ať už IPv4 či IPv6. Bohužel ani Kafka error log v tomto případě nebyl 
-    příliš užitečný, protože jsem narážel na nekonzistentní chování. Po několika opravách 
-    jsem konečně dostal error, který mě navedl k tomu, co přesně je třeba změnit v konfiguraci 
-    serveru.  
+Dalším problémem byla samotná transformace dat. Po prvním návrhu a implementaci jsem si uvědomil, jak neoptimální toto řešení bylo, 
+protože porušovalo princip imutability. Serializoval jsem vlastní struktury, čímž vznikala zbytečná operace – bylo by nutné je znovu 
+ručně balit do formátu capnp.
 
-    Dalším zádrhelem byla samotná transformace. Po prvním návrhu a implementaci kódu jsem zjistil, 
-    jak neoptimální řešení to bylo, protože porušovalo princip imutability. Serializoval jsem 
-    vlastní struktury a tím vznikala zbytečná operace – bylo by nutné ručně opětovně balit 
-    struktury do capnp formátu.  
+Posledním problematickým bodem byla Grafana. Domnívám se, že jsem splnil všechny požadavky s výjimkou části označené jako „Retention 
+of aggregated data“. K tomuto bodu jsem nenašel uspokojivé řešení. Ačkoli určitá možnost existuje, nejsem si jistý její správností.
 
-    Nakonec zde byla ještě Grafana. Myslím, že jsem splnil vše až na část, která požadovala 
-    „Retention of aggregated data“. Na to jsem nedokázal přijít. Řešení tam sice je, ale pochybuji, 
-    že je správné.  
+K dodatečným úpravám kódu došlo z důvodu nespokojenosti s jeho kvalitou. Obecně jsem se snažil psát kód expresivně především pro 
+vlastní orientaci, avšak s odstupem času si uvědomuji, že v produkčním prostředí to není podstatné. Mezi provedené změny patřily zejména:
+    optimalizace vytváření protokolů s využitím smart pointerů tak, aby byl konfigurační objekt zrušen ihned po svém použití při vytváření producerů, consumerů a topiců,
 
-Řešení vzniklo na základě několika iterací skrze jednotlivé zádrhely, na které jsem narazil, 
-společně s teoretickými znalostmi, které jsem postupně získával.  
+    zavedení JSON konfigurace, která odstranila původní řešení s rolemi a sjednotila konfiguraci do jediné funkce,
 
-Musím se nakonec přiznat, že jsem měl celý svůj myšlenkový pochod dokumentovat už od začátku. 
-Pokud máte zájem, mohu poslat kopii všech poznámek, které při práci vznikly.
+    odstranění zbytků nepoužívaného kódu.
 
-K dodělání kódu došlo kvůli nespokojenosti. Obecně jsem se ten kód snažil psát více expresivně 
-kvůli sobě, ale se vší upřímností to na produkci nikoho nezajímá. 
-    Změny: Optimizaliace tvoření protokolů, abych využil smart pointer a nechal config objekt
-           smazat jakmile byl využit při tvorbě objektů (producer, consumer a topic). 
+V tomto týdnu jsem provedl další refaktoring, který ještě lépe zorganizoval vytváření protokolů pomocí návrhového vzoru factory. 
+Pro tento účel byla založena samostatná větev. Řešení nyní spoléhá pouze na znalost názvu consumeru, produceru nebo topicu uvedeného 
+v konfiguraci. Při jejich vytváření pak stačí zadat jméno a systém je automaticky vytvoří a nakonfiguruje v jednom kroku.
 
-           Přidání json confingu, který mě zbavil toho řešení s Roles a sjednocení na jednu config
-           funkci. 
+Zpětně si také uvědomuji, že jsem si dostatečně nepředstavil, jak aplikace běží na origin serveru a zpracovává data ze všech jednotlivých 
+PoPů, a v důsledku toho jsem neaplikoval odpovídající škálování. Samotné nastavení počtu konzumentů v Kafka Engine není zásadní problém, 
+nicméně bylo by nutné upravit multithreadovou logiku. Třída ConfigBasedFactory totiž umožňuje vytvořit libovolný počet consumerů a producerů.
 
-           Smazání zbytků nepoužitého kódu.
+Řešení by pravděpodobně spočívalo v partitionování dat přicházejících do topiku http_log, aby byl zachován princip one consumer per partition. 
+Toto logické rozdělení by vyžadovalo vhodný partition key, přičemž ideálním kandidátem se jeví resourceId. Tímto způsobem by mohlo paralelně běžet 
+několik instancí stejné stream-processing aplikace. Použití klíče je důležité pro logické rozdělení dat a omezení závislosti na round-robin distribuci. 
+Pořadí zpráv je následně zajištěno pomocí offsetů, které si jednotliví konzumenti ve stejné skupině koordinují s Kafkou, jež tyto offsety uchovává.
 
-Tento týden jsem provedl refaktoring, který ještě lépe zorganizoval tvorbu protokolů pomocí 
-návrhového vzoru factor. Byla pro to založena separátní větev. Spoléhám se pouze na to, že znám 
-názvy svého consumeru, produceru nebo topicu v konfiguraci. Při vytváření pak stačí zadat jejich 
-jméno a systém je automaticky vytvoří i nakonfiguruje v jednom kroku.
-
-Retrospektivně mi dochází, že jsem si dostatečně nepředstavil, jak aplikace běží na origin serveru a 
-zpracovává veškerá data jednotlivých PoPů, a tím pádem jsem neaplikoval odpovídající škálování. 
-Nastavení počtu konzumentů v Kafka Engine už samo o sobě není takový problém. Výsledně by však bylo 
-nutné doladit multithreadovou logiku, protože ConfigBasedFactory mi umožňuje vytvořit libovolný 
-počet konzumentů a producerů.
-Řešení by pravděpodobně spočívalo v tom, že data přicházející na http_log by bylo nutné partitionovat, 
-abych zachoval princip one consumer per partition. Toto teoretické rozdělení musí mít svůj partition 
-key jako ideální kandidát se jeví resourceId. Takto by mohlo běžet několik instancí stejné 
-stream-processing aplikace. Důvodem použití klíče je to, abych data logicky rozdělil a nespoléhal 
-pouze na round-robin. Pořadí zpráv bude zajištěno pomocí offsetu, který si jednotliví konzumenti ve 
-stejné skupině koordinují s Kafkou, jež uchovává offsety všech konzumentů.
-
-Škálovatelná cesta, jak postupovat po transformaci dat: 
-    První řešení by bylo ekvivalentní počet partitionů v topiku pro transformované logy.
-    To znamená například, že pokud jsem rozdělil data tak, že vše s resourceId = 345 spadá do 
-    partition 1 v topiku http_log, pak tato data půjdou i do partition 1 v topiku 
-    http_log_transformed. V takovém případě bude nutné ručně nastavit partition pro Kafka Engine 
-    tabulku v ClickHouse. Takových tabulek může být mnoho, proto je vhodné mít více klíčů pro jeden 
-    partition – například rozdělení podle lokace. Pokud například vím, že dané resourceId odpovídá 
-    regionu EU-WEST, mohou tato data spadat společně do partition 1, ale záleží na use case. 
+Škálovatelný postup po transformaci dat může mít více podob. Jednou z možností je zachovat ekvivalentní počet partitionů i v topiku s transformovanými 
+logy. To znamená, že pokud jsou například všechna data s resourceId = 345 směrována do partition 1 v topiku http_log, budou směrována do stejné partition 
+i v topiku http_log_transformed. V takovém případě je však nutné ručně nastavit partitionování i pro Kafka Engine tabulku v ClickHouse. Protože takových 
+tabulek může existovat větší množství, je vhodné, aby jeden partition obsluhoval více klíčů, například na základě geografické lokace. Pokud je například 
+známo, že dané resourceId odpovídá regionu EU-WEST, mohou být tato data sdružena do stejné partition, přičemž konkrétní rozdělení vždy závisí na daném use case.
